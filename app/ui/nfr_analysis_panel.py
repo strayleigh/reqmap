@@ -22,6 +22,7 @@ from app.services.catalog_service import QualityCatalogService
 from app.services.target_service import MetricTargetService
 from app.ui.widgets.status_badge import StatusBadge, create_badge_cell
 from app.ui.target_dialog import MetricTargetDialog
+from app.ui.nfr_questionnaire_dialog import NFRAttributeQuestionnaireDialog
 from app.core.undo_manager import LambdaUndoCommand
 
 
@@ -194,11 +195,13 @@ class NFRAnalysisPanel(QWidget):
         self.sug_scroll.setWidget(self.sug_container)
         sug_layout.addWidget(self.sug_scroll)
 
-        # Action Bar in Suggestions Tab: Manual Mapping button
+        # Action Bar in Suggestions Tab: Add NFR Attribute (Guided Questionnaire -> Manual Mapping)
         sug_actions = QHBoxLayout()
-        self.btn_manual_map = QPushButton("+ Add Custom Mapping")
+        self.btn_manual_map = QPushButton("+ Add NFR Attribute")
         self.btn_manual_map.setObjectName("primaryButton")
-        self.btn_manual_map.setToolTip("Manually map this requirement to any ISO/IEC 25023 quality characteristic and metric")
+        self.btn_manual_map.setToolTip(
+            "Answer 8 sequential questions to auto-add NFR attributes, or add a manual ISO/IEC 25023 mapping"
+        )
         self.btn_manual_map.clicked.connect(self.on_add_manual_mapping)
 
         sug_actions.addStretch()
@@ -403,7 +406,7 @@ class NFRAnalysisPanel(QWidget):
             no_sug = QLabel(
                 "No quality mappings or mapping characters for this requirement.\n\n"
                 "• Click 'Edit Requirement' above to assign mapping characters (Tab 2).\n"
-                "• Or click '+ Add Custom Mapping' below to directly map to ISO/IEC 25023 characteristics."
+                "• Or click '+ Add NFR Attribute' below to answer guided questions or add manual ISO/IEC 25023 mappings."
             )
             no_sug.setWordWrap(True)
             no_sug.setObjectName("emptyHintLabel")
@@ -818,18 +821,60 @@ class NFRAnalysisPanel(QWidget):
     def on_add_manual_mapping(self):
         if not self.current_req:
             return
-        dlg = ManualMappingDialog(self.catalog_service, self)
-        if dlg.exec():
-            sel = dlg.get_selection()
-            self.mapping_engine.add_manual_mapping(
-                req_id=self.current_req.id,
-                qc_id=sel["qc_id"],
-                qsc_id=sel["qsc_id"],
-                qm_id=sel["qm_id"],
-                rational_note=sel["rational_note"]
-            )
+
+        req_id = self.current_req.id
+        req_label = f"{self.current_req.req_code} - {self.current_req.title}"
+        existing_codes = {fc.code for fc in (self.current_req.fr_characteristics or [])}
+
+        # Step 1: Guided 8-question sequential questionnaire before manual addition
+        wizard = NFRAttributeQuestionnaireDialog(
+            req_label=req_label,
+            existing_fr_codes=existing_codes,
+            allow_manual_fallback=True,
+            parent=self
+        )
+        if not wizard.exec():
+            return
+
+        selected_questions = wizard.get_selected_questions()
+        if selected_questions:
+            result = self.mapping_engine.apply_questionnaire_attributes(req_id, selected_questions)
             self.refresh_analysis()
             self.mapping_changed.emit()
+
+            applied_rules = result.get("applied_rules", [])
+            added_fc_ids = result.get("added_fc_ids", [])
+            added_attrs = result.get("added_attributes", [])
+            if self.undo_stack and (applied_rules or added_fc_ids):
+                def undo_questionnaire():
+                    self.mapping_engine.remove_questionnaire_attributes(req_id, applied_rules, added_fc_ids)
+                    self.refresh_analysis()
+                    self.mapping_changed.emit()
+
+                def redo_questionnaire():
+                    self.mapping_engine.apply_questionnaire_attributes(req_id, selected_questions)
+                    self.refresh_analysis()
+                    self.mapping_changed.emit()
+
+                summary_names = ", ".join(added_attrs)
+                self.undo_stack.push(
+                    LambdaUndoCommand(undo_questionnaire, redo_questionnaire, f"Add NFR attributes: {summary_names}")
+                )
+
+        # Step 2: Proceed to manual ISO quality mapping dialog if requested or no auto attributes matched
+        if wizard.proceed_to_manual:
+            dlg = ManualMappingDialog(self.catalog_service, self)
+            if dlg.exec():
+                sel = dlg.get_selection()
+                self.mapping_engine.add_manual_mapping(
+                    req_id=req_id,
+                    qc_id=sel["qc_id"],
+                    qsc_id=sel["qsc_id"],
+                    qm_id=sel["qm_id"],
+                    rational_note=sel["rational_note"]
+                )
+                self.refresh_analysis()
+                self.mapping_changed.emit()
 
     def on_open_target_dialog(self, qm_dict: Optional[Dict[str, Any]] = None, existing_target: Optional[MeasureTarget] = None):
         if not self.current_req:

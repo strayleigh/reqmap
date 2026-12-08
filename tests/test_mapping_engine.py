@@ -219,4 +219,60 @@ def test_delete_rule_mapping(temp_engine):
     assert sugs_after[0]["current_status"] == "Not Analyzed"
 
 
+def test_apply_and_remove_questionnaire_attributes(temp_engine):
+    from app.core.constants import NFR_ATTRIBUTE_QUESTIONS
+
+    engine, req_svc, db = temp_engine
+    assert len(NFR_ATTRIBUTE_QUESTIONS) == 8
+
+    # Create a requirement with no initial characteristics
+    req = req_svc.create_requirement(
+        Requirement(project_id=1, req_code="FR-QUEST-01", type="FR", title="Upload & Store Report", priority="High"),
+        []
+    )
+
+    # Answer Yes to Q1 (Functional Suitability), Q2 (Performance Efficiency), Q3 (Compatibility), Q8 (Portability)
+    selected = [
+        NFR_ATTRIBUTE_QUESTIONS[0],
+        NFR_ATTRIBUTE_QUESTIONS[1],
+        NFR_ATTRIBUTE_QUESTIONS[2],
+        NFR_ATTRIBUTE_QUESTIONS[7],
+    ]
+    res = engine.apply_questionnaire_attributes(req.id, selected)
+
+    assert res["added_attributes"] == [
+        "Functional Suitability",
+        "Performance Efficiency",
+        "Compatibility",
+        "Portability",
+    ]
+    assert len(res["added_fc_ids"]) == 4
+    assert len(res["applied_rules"]) == 4
+
+    # Verify FR characteristics linked
+    fresh_req = req_svc.get_requirement_by_id(req.id)
+    linked_codes = {fc.code for fc in fresh_req.fr_characteristics}
+    assert linked_codes == {"FRC-1", "FRC-2", "FRC-3", "FRC-8"}
+    assert fresh_req.mapping_status == "Confirmed"
+
+    # Verify Confirmed ISO mappings created for all 4 characteristics
+    mappings = engine.get_mappings_for_requirement(req.id)
+    qc_names = {m.qc_name for m in mappings}
+    assert qc_names == {
+        "Functional suitability",
+        "Performance efficiency",
+        "Compatibility",
+        "Portability",
+    }
+    assert all(m.status == "Confirmed" for m in mappings)
+
+    # Verify Undo / remove restores clean state
+    engine.remove_questionnaire_attributes(req.id, res["applied_rules"], res["added_fc_ids"])
+    fresh_after_undo = req_svc.get_requirement_by_id(req.id)
+    assert len(fresh_after_undo.fr_characteristics) == 0
+    assert len(engine.get_mappings_for_requirement(req.id)) == 0
+    assert fresh_after_undo.mapping_status == "Not Analyzed"
+
+
+
 

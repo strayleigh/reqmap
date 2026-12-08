@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 from app.models.requirement import Requirement, FRCharacteristic
 from app.ui.widgets.char_selector import FRCharacteristicSelector
+from app.ui.nfr_questionnaire_dialog import NFRAttributeQuestionnaireDialog
 from app.core.constants import Priority, RequirementStatus, MappingStatus
 
 
@@ -85,6 +86,8 @@ class RequirementDialog(QDialog):
         # Tab 2: Characteristic Selection (Mapping Rules) - Available for both FR and NFR
         self.char_tab = QWidget()
         char_layout = QVBoxLayout(self.char_tab)
+
+        char_top_row = QHBoxLayout()
         char_info = QLabel(
             "Select applicable characteristics based on mapping rules.\n"
             "Selected characteristics will be matched against ISO/IEC 25023 quality attributes "
@@ -92,7 +95,16 @@ class RequirementDialog(QDialog):
         )
         char_info.setWordWrap(True)
         char_info.setStyleSheet("color: #64748b; font-size: 12px; margin-bottom: 6px;")
-        char_layout.addWidget(char_info)
+        char_top_row.addWidget(char_info, stretch=1)
+
+        self.btn_guided_questionnaire = QPushButton("Guided Questions (8 Steps)...")
+        self.btn_guided_questionnaire.setObjectName("primaryButton")
+        self.btn_guided_questionnaire.setToolTip(
+            "Answer 8 sequential Yes/No questions to automatically select NFR mapping characteristics"
+        )
+        self.btn_guided_questionnaire.clicked.connect(self.on_open_guided_questionnaire)
+        char_top_row.addWidget(self.btn_guided_questionnaire)
+        char_layout.addLayout(char_top_row)
 
         self.char_selector = FRCharacteristicSelector(self.available_chars)
         if self.req and self.req.fr_characteristics:
@@ -121,6 +133,29 @@ class RequirementDialog(QDialog):
 
     def on_type_changed(self, new_type: str):
         pass
+
+    def on_open_guided_questionnaire(self):
+        if not self.char_selector:
+            return
+        selected_ids = set(self.char_selector.get_selected_ids())
+        existing_codes = {fc.code for fc in self.available_chars if fc.id in selected_ids}
+        req_code = self.code_edit.text().strip()
+        req_title = self.title_edit.text().strip()
+        req_label = f"{req_code} - {req_title}".strip(" -")
+
+        wizard = NFRAttributeQuestionnaireDialog(
+            req_label=req_label,
+            existing_fr_codes=existing_codes,
+            allow_manual_fallback=False,
+            parent=self
+        )
+        if wizard.exec():
+            chosen_codes = set(wizard.get_selected_fr_codes())
+            new_ids = set(selected_ids)
+            for fc in self.available_chars:
+                if fc.code in chosen_codes and fc.id is not None:
+                    new_ids.add(fc.id)
+            self.char_selector.set_selected_ids(list(new_ids))
 
     def on_save(self):
         code = self.code_edit.text().strip()

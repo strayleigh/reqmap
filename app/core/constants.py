@@ -100,3 +100,72 @@ TABLE_III_RULES = [
         "explanation": "Configuration and adaptation capabilities across target operating environments determine overall application portability and installability."
     }
 ]
+
+
+# Guided sequential questionnaire before manually adding NFR attributes
+NFR_ATTRIBUTE_QUESTIONS = [
+    {
+        "step": 1,
+        "question": "Apakah The function runs according to the actor?",
+        "attribute_label": "Functional Suitability",
+        "qc_code": "QC-1",
+        "iso_characteristic": "Functional suitability",
+        "fr_char_code": "FRC-1",
+    },
+    {
+        "step": 2,
+        "question": "Apakah memiliki proses CRUD?",
+        "attribute_label": "Performance Efficiency",
+        "qc_code": "QC-2",
+        "iso_characteristic": "Performance efficiency",
+        "fr_char_code": "FRC-2",
+    },
+    {
+        "step": 3,
+        "question": "Apakah ada file transfer?",
+        "attribute_label": "Compatibility",
+        "qc_code": "QC-3",
+        "iso_characteristic": "Compatibility",
+        "fr_char_code": "FRC-3",
+    },
+    {
+        "step": 4,
+        "question": "Apakah termasuk Make it easier for users dan reduce human error?",
+        "attribute_label": "Usability",
+        "qc_code": "QC-4",
+        "iso_characteristic": "Usability",
+        "fr_char_code": "FRC-4",
+    },
+    {
+        "step": 5,
+        "question": "Apakah termasuk Failure/error detection in the system?",
+        "attribute_label": "Reliability Measures",
+        "qc_code": "QC-5",
+        "iso_characteristic": "Reliability",
+        "fr_char_code": "FRC-5",
+    },
+    {
+        "step": 6,
+        "question": "Apakah ada Security at the time of transfer, data, access, rights, and control?",
+        "attribute_label": "Security",
+        "qc_code": "QC-6",
+        "iso_characteristic": "Security",
+        "fr_char_code": "FRC-6",
+    },
+    {
+        "step": 7,
+        "question": "Apakah ada Module-related functions (reusability, log, analysis, modification, testability)?",
+        "attribute_label": "Maintainability",
+        "qc_code": "QC-7",
+        "iso_characteristic": "Maintainability",
+        "fr_char_code": "FRC-7",
+    },
+    {
+        "step": 8,
+        "question": "Apakah ada Configuring apps; Functions to adapt to other environments/applications/software (installations, products)?",
+        "attribute_label": "Portability",
+        "qc_code": "QC-8",
+        "iso_characteristic": "Portability",
+        "fr_char_code": "FRC-8",
+    },
+]

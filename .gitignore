@@ -34,3 +34,10 @@ data/*.sqlite
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Build & Packaging
+build/
+dist/
+dist-installer/
+*.spec.bak
+

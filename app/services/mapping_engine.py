@@ -502,3 +502,159 @@ class MappingEngine:
             if cursor.fetchone()["cnt"] == 0:
                 cursor.execute("UPDATE requirements SET mapping_status = 'Not Analyzed' WHERE id = ?", (req_id,))
             return cursor.rowcount > 0
+
+    def apply_questionnaire_attributes(
+        self,
+        req_id: int,
+        selected_questions: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """
+        Automatically links FR characteristics and applies confirmed ISO/IEC 25023 NFR mappings
+        for all questionnaire items answered 'Yes'.
+        Returns metadata (added_attributes, added_fc_ids, applied_rules) for UI feedback and undo/redo.
+        """
+        conn = self.db.get_connection()
+        added_attributes: List[str] = []
+        added_fc_ids: List[int] = []
+        applied_rules: List[Dict[str, Any]] = []
+
+        for q in selected_questions:
+            fr_char_code = q.get("fr_char_code")
+            attr_label = q.get("attribute_label", "")
+            question_text = q.get("question", "")
+            if not fr_char_code:
+                continue
+
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name FROM fr_characteristics WHERE code = ?",
+                (fr_char_code,)
+            )
+            fc_row = cursor.fetchone()
+            if not fc_row:
+                continue
+            fc_id = fc_row["id"]
+
+            # Check if FR characteristic is already linked to this requirement
+            cursor.execute(
+                """
+                SELECT 1 FROM requirement_fr_characteristics
+                WHERE requirement_id = ? AND fr_characteristic_id = ?
+                """,
+                (req_id, fc_id)
+            )
+            already_linked = cursor.fetchone() is not None
+
+            with conn:
+                if not already_linked:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO requirement_fr_characteristics (requirement_id, fr_characteristic_id)
+                        VALUES (?, ?)
+                        """,
+                        (req_id, fc_id)
+                    )
+                    added_fc_ids.append(fc_id)
+
+                # Clear any previously rejected rule mapping rows for this characteristic
+                conn.execute(
+                    """
+                    DELETE FROM requirement_mappings
+                    WHERE requirement_id = ? AND fr_characteristic_id = ? AND status IN ('Rejected', 'Ditolak')
+                    """,
+                    (req_id, fc_id)
+                )
+
+            # Find matching Table III mapping rule
+            cursor.execute(
+                """
+                SELECT id, quality_characteristic_id, default_subcharacteristic_id
+                FROM mapping_rules
+                WHERE fr_characteristic_id = ?
+                """,
+                (fc_id,)
+            )
+            rule_row = cursor.fetchone()
+            if not rule_row:
+                continue
+
+            qc_id = rule_row["quality_characteristic_id"]
+            qsc_id = rule_row["default_subcharacteristic_id"]
+            rule_id = rule_row["id"]
+
+            # Check if confirmed mappings already existed for this rule
+            cursor.execute(
+                """
+                SELECT 1 FROM requirement_mappings
+                WHERE requirement_id = ? AND fr_characteristic_id = ? AND quality_characteristic_id = ?
+                  AND status IN ('Confirmed', 'Terkonfirmasi')
+                """,
+                (req_id, fc_id, qc_id)
+            )
+            already_confirmed = cursor.fetchone() is not None
+
+            measure_ids: List[int] = []
+            if qsc_id:
+                cursor.execute(
+                    "SELECT id FROM quality_measures WHERE subcharacteristic_id = ? ORDER BY id ASC",
+                    (qsc_id,)
+                )
+                measure_ids = [r["id"] for r in cursor.fetchall()]
+
+            rational_note = (
+                f"Auto-added via NFR questionnaire ({attr_label}): {question_text}"
+                if question_text else
+                f"Auto-added via NFR questionnaire ({attr_label})."
+            )
+
+            self.apply_rule_suggestion(
+                req_id=req_id,
+                fc_id=fc_id,
+                qc_id=qc_id,
+                qsc_id=qsc_id,
+                rule_id=rule_id,
+                measure_ids=measure_ids,
+                rational_note=rational_note
+            )
+
+            added_attributes.append(attr_label or fr_char_code)
+            if not already_confirmed:
+                applied_rules.append({
+                    "fc_id": fc_id,
+                    "qc_id": qc_id,
+                    "qsc_id": qsc_id,
+                    "rule_id": rule_id,
+                    "measure_ids": measure_ids,
+                    "rational_note": rational_note,
+                })
+
+        return {
+            "added_attributes": added_attributes,
+            "added_fc_ids": added_fc_ids,
+            "applied_rules": applied_rules,
+        }
+
+    def remove_questionnaire_attributes(
+        self,
+        req_id: int,
+        applied_rules: List[Dict[str, Any]],
+        added_fc_ids: List[int]
+    ):
+        """Reverts attributes and FR characteristic links added by apply_questionnaire_attributes (for Undo)."""
+        for r in applied_rules:
+            self.delete_rule_mapping(
+                req_id=req_id,
+                fc_id=r["fc_id"],
+                qc_id=r["qc_id"]
+            )
+        if added_fc_ids:
+            conn = self.db.get_connection()
+            with conn:
+                for fc_id in added_fc_ids:
+                    conn.execute(
+                        """
+                        DELETE FROM requirement_fr_characteristics
+                        WHERE requirement_id = ? AND fr_characteristic_id = ?
+                        """,
+                        (req_id, fc_id)
+                    )

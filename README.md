@@ -102,17 +102,22 @@ QT_QPA_PLATFORM=offscreen .venv/bin/pytest -v tests
 
 ---
 
-## Panduan Packaging (Linux & Windows)
+## Panduan Packaging & Build Windows (.exe & Installer)
 
-Aplikasi dapat dikompilasi menjadi berkas executable portabel menggunakan **PyInstaller**:
-
+### 1. Build Menggunakan PyInstaller Spec
+Proyek ini sudah dilengkapi konfigurasi [reqmap.spec](file:///home/mako/pwojek/req-map/reqmap.spec):
 ```bash
-.venv/bin/pip install pyinstaller
-
-# Pembuatan executable single-file
-pyinstaller --name "ReqMap" \
-            --windowed \
-            --add-data "app/database/schema.sql:app/database" \
-            run.py
+pip install pyinstaller
+pyinstaller reqmap.spec
 ```
-Hasil executable mandiri akan tersedia di folder `dist/ReqMap/`.
+Hasil executable mandiri akan tersedia di folder `dist/ReqMap/ReqMap.exe`.
+
+### 2. Membuat Windows Installer (.exe Setup)
+Gunakan **Inno Setup** dengan skrip [installer/installer.iss](file:///home/mako/pwojek/req-map/installer/installer.iss):
+1. Unduh dan pasang [Inno Setup 6](https://jrsoftware.org/isdl.php).
+2. Buka `installer/installer.iss` di Inno Setup Compiler lalu klik **Build / Compile** (atau via CLI: `ISCC installer/installer.iss`).
+3. Installer `ReqMap-1.0.0-Setup.exe` akan dibuat di folder `dist-installer/`.
+
+### 3. Otomatisasi Build (GitHub Actions)
+Tersedia alur kerja otomatis di [.github/workflows/build-windows.yml](file:///home/mako/pwojek/req-map/.github/workflows/build-windows.yml). Ketika kode di-push ke GitHub atau ditandai tag rilis (misal `v1.0.0`), GitHub Actions akan secara otomatis mengompilasi `.exe`, membuat installer Inno Setup, dan mengunggah hasilnya ke artefak/rilis.
+

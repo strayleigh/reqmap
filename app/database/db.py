@@ -4,6 +4,7 @@ Provides transactional access and manages catalog & sample data seeding.
 """
 import sqlite3
 import os
+import sys
 from pathlib import Path
 from typing import Optional
 from app.database.seed_data import (
@@ -14,16 +15,43 @@ from app.database.seed_data import (
 from app.core.constants import TABLE_III_RULES
 
 
+def get_resource_path(relative_path: str) -> Path:
+    """Resolve relative path to resource, compatible with PyInstaller bundles and dev mode."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        base_path = Path(sys._MEIPASS)
+    else:
+        base_path = Path(__file__).resolve().parent.parent.parent
+    return base_path / relative_path
+
+
+def get_default_db_path() -> str:
+    """
+    Get the default SQLite database path.
+    - Packaged (frozen .exe): Uses standard AppData directory to ensure write permissions.
+    - Development mode: Uses 'data/reqmap.db' in the project directory.
+    """
+    if getattr(sys, "frozen", False):
+        try:
+            from PySide6.QtCore import QStandardPaths
+            app_dir_str = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+            app_dir = Path(app_dir_str) if app_dir_str else Path.home() / ".reqmap"
+        except Exception:
+            app_dir = Path.home() / ".reqmap"
+        app_dir.mkdir(parents=True, exist_ok=True)
+        return str(app_dir / "reqmap.db")
+
+    base_dir = Path(__file__).resolve().parent.parent.parent
+    data_dir = base_dir / "data"
+    data_dir.mkdir(exist_ok=True)
+    return str(data_dir / "reqmap.db")
+
+
 class Database:
     _instance: Optional["Database"] = None
 
     def __init__(self, db_path: Optional[str] = None):
         if db_path is None:
-            # Default to workspace data folder
-            base_dir = Path(__file__).resolve().parent.parent.parent
-            data_dir = base_dir / "data"
-            data_dir.mkdir(exist_ok=True)
-            self.db_path = str(data_dir / "reqmap.db")
+            self.db_path = get_default_db_path()
         else:
             self.db_path = db_path
 
@@ -46,6 +74,9 @@ class Database:
     def initialize_schema(self):
         """Creates tables if they do not exist, and seeds catalog and default data."""
         schema_path = Path(__file__).parent / "schema.sql"
+        if not schema_path.exists():
+            schema_path = get_resource_path("app/database/schema.sql")
+
         with open(schema_path, "r", encoding="utf-8") as f:
             schema_sql = f.read()
 

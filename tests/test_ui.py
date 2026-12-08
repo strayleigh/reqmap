@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QApplication
 from app.database.db import Database
 from app.ui.main_window import MainWindow
 from app.ui.target_dialog import MetricTargetDialog
+from app.ui.nfr_questionnaire_dialog import NFRAttributeQuestionnaireDialog
 from app.services.catalog_service import QualityCatalogService
 
 # Use offscreen platform for headless Qt testing
@@ -101,4 +102,78 @@ def test_metric_target_dialog_cascade(qapp):
     assert data["operator"] in ["<=", ">=", "=", "<", ">", "range"]
     assert len(data["target_value"]) > 0
 
+    dlg.close()
+
+
+def test_nfr_questionnaire_dialog_sequential_flow(qapp):
+    # Scenario 1: Answer Yes on Q1, Q5, Q6, Q7 and No on others
+    dlg = NFRAttributeQuestionnaireDialog(req_label="FR-001 - Test", allow_manual_fallback=True)
+    assert dlg.current_index == 0
+    assert "The function runs according to the actor" in dlg.question_lbl.text()
+
+    # Q1: Yes -> Functional Suitability
+    dlg.btn_yes.click()
+    assert dlg.current_index == 1
+    assert "CRUD" in dlg.question_lbl.text()
+
+    # Q2: No -> skip Performance Efficiency
+    dlg.btn_no.click()
+    assert dlg.current_index == 2
+    assert "file transfer" in dlg.question_lbl.text()
+
+    # Q3: No -> skip Compatibility
+    dlg.btn_no.click()
+    assert dlg.current_index == 3
+    assert "reduce human error" in dlg.question_lbl.text()
+
+    # Q4: Yes, then Back to change to No
+    dlg.btn_yes.click()
+    assert dlg.current_index == 4
+    dlg.btn_back.click()
+    assert dlg.current_index == 3
+    dlg.btn_no.click()
+    assert dlg.current_index == 4
+    assert "Failure/error detection" in dlg.question_lbl.text()
+
+    # Q5: Yes -> Reliability Measures
+    dlg.btn_yes.click()
+    assert dlg.current_index == 5
+    assert "Security" in dlg.question_lbl.text()
+
+    # Q6: Yes -> Security
+    dlg.btn_yes.click()
+    assert dlg.current_index == 6
+    assert "Module-related functions" in dlg.question_lbl.text()
+
+    # Q7: Yes -> Maintainability
+    dlg.btn_yes.click()
+    assert dlg.current_index == 7
+    assert "Configuring apps" in dlg.question_lbl.text()
+
+    # Q8: No -> should show summary page (index 1)
+    dlg.btn_no.click()
+    assert dlg.stack.currentIndex() == 1
+
+    selected = dlg.get_selected_questions()
+    assert [q["attribute_label"] for q in selected] == [
+        "Functional Suitability",
+        "Reliability Measures",
+        "Security",
+        "Maintainability",
+    ]
+    assert dlg.get_selected_fr_codes() == ["FRC-1", "FRC-5", "FRC-6", "FRC-7"]
+
+    dlg.btn_summary_finish.click()
+    assert dlg.proceed_to_manual is False
+    dlg.close()
+
+
+def test_nfr_questionnaire_dialog_all_no_falls_back_to_manual(qapp):
+    # Scenario 2: Answer No to all 8 questions -> automatically proceeds to manual mapping
+    dlg = NFRAttributeQuestionnaireDialog(req_label="FR-002 - Test", allow_manual_fallback=True)
+    for _ in range(8):
+        dlg.btn_no.click()
+
+    assert dlg.get_selected_questions() == []
+    assert dlg.proceed_to_manual is True
     dlg.close()
